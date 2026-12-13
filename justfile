@@ -19,6 +19,7 @@ test:
 [doc("Check OpenTofu (tofu fmt, tflint), Python (ruff, ty), shell (shfmt, shellcheck), Nix, Markdown, the workflows, and this justfile")]
 [group("lint")]
 lint:
+    baskingspot-lint .
     tofu fmt -check -recursive
     tflint --recursive
     uv run ruff check harness modules/bench-iam/reaper
