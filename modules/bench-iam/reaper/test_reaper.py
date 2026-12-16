@@ -1,9 +1,9 @@
 """Unit tests for reaper.py. They need no AWS SDK and no credentials.
 
-Run from the repository root:
+Run from the repository root in the dev shell:
 
-    nix develop -c python3 -m unittest discover -s infra/modules/bench-iam/reaper -v
-    nix develop -c uv run --with pytest pytest infra/modules/bench-iam/reaper
+    python3 -m unittest discover -s infra/modules/bench-iam/reaper -v
+    uv run --with pytest pytest infra/modules/bench-iam/reaper
 """
 
 import unittest

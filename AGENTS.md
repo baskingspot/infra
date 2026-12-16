@@ -8,7 +8,7 @@ The org's shared EC2 benchmark infrastructure. It started as a copy of `fastmem-
 
 ## Environment
 
-The flake is the tool contract, from `baskingspot/nix`. `nix develop` provides OpenTofu and `uv`. Python is one uv workspace at the root: `pyproject.toml` holds the dev group (pytest, moto, ruff, ty), `harness/` is a member, and `uv.lock` pins both. Run the Python tools as `uv run ...`; they are not in the devshell. The justfile is the command interface: `just test`, `just lint`, `just ci`.
+The flake is the tool contract, from `baskingspot/nix`. Direnv loads the dev shell from `.envrc`, which provides OpenTofu and `uv`. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. Python is one uv workspace at the root: `pyproject.toml` holds the dev group (pytest, moto, ruff, ty), `harness/` is a member, and `uv.lock` pins both. Run the Python tools as `uv run ...`; they are not in the devshell. The justfile is the command interface: `just test`, `just lint`, `just ci`.
 
 ## Rules
 

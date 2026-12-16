@@ -30,8 +30,7 @@ must not follow a file that the agent edits.
 ## Prerequisites
 
 - Run each command from the repository root.
-- Run each tool from the devshell. Enter it with `nix develop`, or put
-  `nix develop -c` before each command.
+- Run each tool in the dev shell. Direnv loads it from `.envrc`, and `direnv exec <dir> <command>` runs a command in another directory's dev shell.
 - The devshell of a project that runs the harness must provide
   `ssm-session-manager-plugin` from nixpkgs. SSH to a box goes through it.
 

@@ -27,7 +27,7 @@ A harness (`ec2bench`, a Python package) launches and ends instances from the la
 
 ## Work on it
 
-`nix develop` provides OpenTofu, `uv`, and the rest of the tools, and `direnv allow` loads them. The Python tools come from the root uv workspace: run `uv sync` once, then `just` works. Copy `.envrc.local.example` to `.envrc.local` and set your account ID and profile names. Nothing here embeds them. `just` lists the recipes, and `just ci` runs the module tests and the lint.
+Direnv loads the dev shell from `.envrc`, which provides OpenTofu, `uv`, and the rest of the tools. The Python tools come from the root uv workspace: run `uv sync` once, then `just` works. Copy `.envrc.local.example` to `.envrc.local` and set your account ID and profile names. Nothing here embeds them. `just` lists the recipes, and `just ci` runs the module tests and the lint.
 
 ## License
 
