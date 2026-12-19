@@ -6,9 +6,9 @@ This module creates one fleet's egress-only security group and launch templates.
 
 Every benchmark fleet shares one VPC named `baskingspot-bench`. `stacks/bench-network/` creates it once in `us-west-2` with both `Name` and `Project` set to `baskingspot-bench`.
 
-The VPC uses `10.6.0.0/22`. This range starts above the account's supplied ranges through `10.5.64.0/18`. One public subnet uses `10.6.0.0/24`. Three `/24` blocks remain available.
+The VPC uses `10.6.0.0/22`. This range starts above the account's supplied ranges through `10.5.64.0/18`. Two public subnets use `10.6.0.0/24` in `us-west-2a` and `10.6.1.0/24` in `us-west-2b`. Two `/24` blocks remain available.
 
-The shared stack creates one subnet in the pinned `us-west-2a` AZ. The zone must be available and require no opt-in. The harness fixes one subnet in each launch template, so another AZ adds no failover. Pass exactly one subnet ID in `subnet_ids`. Fleets own security groups and launch templates. They do not own the network.
+The shared stack creates the two subnets in pinned AZs. Both zones must be available and require no opt-in. Pass `subnet_ids` as a map of availability zone to subnet ID to create a base template plus per-AZ templates named `<project>-<arch>-<az>`. A single-element list remains accepted and creates only the base template. Fleets own security groups and launch templates. They do not own the network.
 
 Boxes get public addresses for outbound traffic. The internet gateway and default route reach the internet directly. No NAT gateway is necessary. The security group accepts no inbound traffic. SSH uses SSM and EC2 Instance Connect.
 
@@ -38,12 +38,21 @@ data "aws_subnets" "bench" {
   }
 }
 
+data "aws_subnet" "bench" {
+  for_each = toset(data.aws_subnets.bench.ids)
+  id       = each.value
+}
+
+locals {
+  bench_subnets = { for id, subnet in data.aws_subnet.bench : subnet.availability_zone => id }
+}
+
 module "bench" {
   source = "git::https://github.com/baskingspot/infra//modules/bench-base?ref=<full-commit-sha>"
 
   project    = "tls-bench"
   vpc_id     = data.aws_vpc.bench.id
-  subnet_ids = data.aws_subnets.bench.ids
+  subnet_ids = local.bench_subnets
 
   amis = {
     x86_64 = "ami-0e78db03e0a4e1eb0"

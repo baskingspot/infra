@@ -14,15 +14,36 @@ variable "vpc_id" {
 }
 
 variable "subnet_ids" {
-  description = "IDs of the shared public subnets. Supply exactly one because the harness fixes one subnet in each launch template."
-  type        = list(string)
+  description = "IDs of the shared public subnets. Pass a map of availability zone to subnet ID to create per-AZ launch templates. A list is accepted for compatibility: one subnet creates only the base template, and multiple subnets create per-subnet templates."
+  type        = any
 
   validation {
     condition = (
-      length(var.subnet_ids) == 1
-      && alltrue([for id in var.subnet_ids : can(regex("^subnet-", id))])
+      length(var.subnet_ids) > 0
+      && (can(keys(var.subnet_ids)) || can([for value in var.subnet_ids : value]))
     )
-    error_message = "subnet_ids must contain exactly one subnet ID starting with subnet-."
+    error_message = "subnet_ids must be a nonempty map of availability zone to subnet ID, or a nonempty list of subnet IDs."
+  }
+
+  validation {
+    condition = (
+      can(keys(var.subnet_ids))
+      ? try(alltrue([
+        for az, id in var.subnet_ids : can(regex("^subnet-", tostring(id)))
+      ]), false)
+      : try(alltrue([
+        for id in var.subnet_ids : can(regex("^subnet-", tostring(id)))
+      ]), false)
+    )
+    error_message = "Every subnet_ids value must start with subnet-."
+  }
+
+  validation {
+    condition = (
+      !can(keys(var.subnet_ids))
+      || alltrue([for az in keys(var.subnet_ids) : can(regex("^[a-z0-9-]+$", tostring(az)))])
+    )
+    error_message = "When subnet_ids is a map, every key must be an availability zone name."
   }
 }
 

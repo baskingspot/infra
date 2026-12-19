@@ -49,5 +49,13 @@ zig_cpu = "sapphirerapids"
 instance_type = "c8g.xlarge"
 arch = "arm64"
 zig_cpu = "neoverse_v2"
+[targets.intel-b]
+instance_type = "c7i.xlarge"
+arch = "x86_64"
+az = "us-west-2b"
+[targets.intel-subnet]
+instance_type = "c7i.xlarge"
+arch = "x86_64"
+subnet = "subnet-0123456789abcdef0"
 """)
     return Config.load(tmp_path)

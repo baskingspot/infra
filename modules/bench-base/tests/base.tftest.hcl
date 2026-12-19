@@ -160,11 +160,65 @@ run "rejects_empty_subnet_ids" {
   expect_failures = [var.subnet_ids]
 }
 
-run "rejects_multiple_subnet_ids" {
+run "accepts_multiple_subnet_ids" {
   command = plan
 
   variables {
     subnet_ids = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+  }
+
+  assert {
+    condition = (
+      contains(keys(aws_launch_template.bench), "x86_64")
+      && contains(keys(aws_launch_template.bench), "x86_64/subnet-0123456789abcdef0")
+      && contains(keys(aws_launch_template.bench), "x86_64/subnet-0fedcba9876543210")
+      && aws_launch_template.bench["x86_64/subnet-0fedcba9876543210"].network_interfaces[0].subnet_id == "subnet-0fedcba9876543210"
+      && aws_launch_template.bench["x86_64/subnet-0fedcba9876543210"].name == "baskingspot-bench-x86_64-subnet-0fedcba9876543210"
+    )
+    error_message = "A multi-subnet list must create per-subnet launch templates beside the base template."
+  }
+}
+
+run "accepts_subnet_map_by_az" {
+  command = plan
+
+  variables {
+    subnet_ids = {
+      "us-west-2a" = "subnet-0123456789abcdef0"
+      "us-west-2b" = "subnet-0fedcba9876543210"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_launch_template.bench["x86_64"].name == "baskingspot-bench-x86_64"
+      && aws_launch_template.bench["x86_64"].network_interfaces[0].subnet_id == "subnet-0123456789abcdef0"
+      && aws_launch_template.bench["x86_64/us-west-2a"].name == "baskingspot-bench-x86_64-us-west-2a"
+      && aws_launch_template.bench["x86_64/us-west-2b"].name == "baskingspot-bench-x86_64-us-west-2b"
+      && aws_launch_template.bench["x86_64/us-west-2b"].network_interfaces[0].subnet_id == "subnet-0fedcba9876543210"
+      && aws_launch_template.bench["arm64/us-west-2b"].network_interfaces[0].subnet_id == "subnet-0fedcba9876543210"
+    )
+    error_message = "A subnet map must create per-AZ launch templates with the matching subnet."
+  }
+
+  assert {
+    condition = (
+      output.launch_templates["x86_64/us-west-2b"].availability_zone == "us-west-2b"
+      && output.launch_templates["x86_64/us-west-2b"].subnet_id == "subnet-0fedcba9876543210"
+      && output.launch_template_ids["x86_64/us-west-2b"] == aws_launch_template.bench["x86_64/us-west-2b"].id
+      && output.subnet_ids_by_az["us-west-2b"] == "subnet-0fedcba9876543210"
+    )
+    error_message = "The module must expose the template, subnet and AZ for each placement."
+  }
+}
+
+run "rejects_bad_subnet_map_key" {
+  command = plan
+
+  variables {
+    subnet_ids = {
+      "not an az" = "subnet-0123456789abcdef0"
+    }
   }
 
   expect_failures = [var.subnet_ids]

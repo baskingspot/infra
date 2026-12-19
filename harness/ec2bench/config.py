@@ -52,6 +52,14 @@ class Config:
                 raise ValueError(f"Invalid target name: {name}")
             if not target.get("instance_type") or target.get("arch") not in {"x86_64", "arm64"}:
                 raise ValueError(f"Invalid instance_type or arch for {name}")
+            az = target.get("az")
+            if az is not None and (not isinstance(az, str) or not re.fullmatch(r"[a-z0-9-]+", az)):
+                raise ValueError(f"Invalid az for {name}")
+            subnet = target.get("subnet")
+            if subnet is not None and (
+                not isinstance(subnet, str) or not re.fullmatch(r"subnet-[A-Za-z0-9]+", subnet)
+            ):
+                raise ValueError(f"Invalid subnet for {name}")
         return cls(root, project, fleet, targets)
 
     @property

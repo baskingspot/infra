@@ -58,6 +58,11 @@ default_owner = "agent"
 [targets.c7i]
 instance_type = "c7i.xlarge"
 arch = "x86_64"
+
+[targets.c7i-b]
+instance_type = "c7i.xlarge"
+arch = "x86_64"
+az = "us-west-2b"
 ```
 
 `project.name` and `project.region` must equal `project` and `region` in
@@ -65,7 +70,10 @@ arch = "x86_64"
 
 The harness needs no checkout of the infrastructure repository and no OpenTofu
 state. It finds the launch template for each architecture by name,
-`<project.name>-<arch>`, and checks the `Project` tag.
+`<project.name>-<arch>`, and checks the `Project` tag. A target may set an
+optional `az` or `subnet`. The harness selects the per-placement template
+`<project.name>-<arch>-<placement>` when one exists and otherwise fails with the
+missing template name. Targets without a placement use the base template.
 
 SSH needs no key file and no open port. For each new connection the harness
 pushes a key with EC2 Instance Connect, which the box accepts for 60 seconds,

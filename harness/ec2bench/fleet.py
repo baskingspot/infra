@@ -90,31 +90,69 @@ class Fleet:
         """
         return {"launch_template_ids": self.templates()}
 
-    def templates(self) -> dict[str, str]:
-        """Launch template ID by architecture, matched by name and project tag."""
+    def _launch_templates(self) -> dict[str, str]:
         project = self.config.project["name"]
         pages = self.client.get_paginator("describe_launch_templates").paginate(
             Filters=[{"Name": "tag:Project", "Values": [project]}]
         )
-        found = {
+        return {
             template["LaunchTemplateName"]: template["LaunchTemplateId"]
             for page in pages
             for template in page["LaunchTemplates"]
         }
-        arches = {target["arch"] for target in self.config.targets.values()}
-        return {arch: found[f"{project}-{arch}"] for arch in arches if f"{project}-{arch}" in found}
 
-    def template(self, arch: str) -> str:
-        """One launch template ID, or the reason it is missing."""
+    def templates(self) -> dict[str, str]:
+        """Launch template ID by key: <arch> for the base template, and
+        <arch>/<placement> for a per-AZ or per-subnet template."""
         project = self.config.project["name"]
-        name = f"{project}-{arch}"
-        try:
-            return self.templates()[arch]
-        except KeyError:
+        found = self._launch_templates()
+        arches = sorted(
+            {target["arch"] for target in self.config.targets.values()},
+            key=len,
+            reverse=True,
+        )
+        result = {}
+        for arch in arches:
+            name = f"{project}-{arch}"
+            if name in found:
+                result[arch] = found[name]
+        for name, template_id in found.items():
+            prefix = f"{project}-"
+            if not name.startswith(prefix):
+                continue
+            rest = name[len(prefix) :]
+            for arch in arches:
+                if rest.startswith(arch + "-"):
+                    result[f"{arch}/{rest[len(arch) + 1 :]}"] = template_id
+                    break
+        return result
+
+    def template(self, arch: str, az: str | None = None, subnet: str | None = None) -> str:
+        """One launch template ID for an architecture and optional placement."""
+        project = self.config.project["name"]
+        found = self._launch_templates()
+        names: list[str] = []
+        if subnet is not None:
+            names.append(f"{project}-{arch}-{subnet}")
+        if az is not None:
+            names.append(f"{project}-{arch}-{az}")
+        if names:
+            for name in names:
+                if name in found:
+                    return found[name]
+            wanted = " or ".join(repr(name) for name in names)
             raise ValueError(
-                f"No launch template {name!r} with Project={project!r}. "
-                "Apply baskingspot/infra's stacks/base, or correct project.name in bench.toml."
-            ) from None
+                f"No launch template {wanted} with Project={project!r}. "
+                "Apply baskingspot/infra's stacks/base with per-AZ launch templates, "
+                "or correct the target's az/subnet in bench.toml."
+            )
+        name = f"{project}-{arch}"
+        if name in found:
+            return found[name]
+        raise ValueError(
+            f"No launch template {name!r} with Project={project!r}. "
+            "Apply baskingspot/infra's stacks/base, or correct project.name in bench.toml."
+        )
 
     def launch(self, target: str, ttl: str, size: str | None) -> dict[str, Any]:
         lifetime = self.config.ttl(ttl)
@@ -144,7 +182,9 @@ class Fleet:
             MaxCount=1,
             InstanceType=instance_type,
             LaunchTemplate={
-                "LaunchTemplateId": self.template(target_config["arch"]),
+                "LaunchTemplateId": self.template(
+                    target_config["arch"], target_config.get("az"), target_config.get("subnet")
+                ),
                 "Version": "$Latest",
             },
             TagSpecifications=[

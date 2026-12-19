@@ -29,14 +29,16 @@ variable "account_id" {
 }
 
 locals {
-  project           = "baskingspot-bench"
-  region            = "us-west-2"
-  availability_zone = "us-west-2a"
+  project             = "baskingspot-bench"
+  region              = "us-west-2"
+  availability_zone_a = "us-west-2a"
+  availability_zone_b = "us-west-2b"
 
   # This range starts above every supplied us-west-2 range through
-  # 10.5.64.0/18. One /24 is active. Three more /24 blocks remain available.
-  cidr        = "10.6.0.0/22"
-  subnet_cidr = "10.6.0.0/24"
+  # 10.5.64.0/18. Two /24 blocks are active: same-AZ and cross-AZ pairs.
+  cidr          = "10.6.0.0/22"
+  subnet_cidr_a = "10.6.0.0/24"
+  subnet_cidr_b = "10.6.1.0/24"
 }
 
 provider "aws" {
@@ -60,8 +62,7 @@ data "aws_availability_zones" "available" {
   }
 }
 
-# One AZ is deliberate. The harness exposes one launch template per
-# architecture and does not choose a subnet, so another AZ adds no failover.
+# Two public subnets in two AZs support same-AZ and cross-AZ pair runs.
 resource "aws_vpc" "bench" {
   cidr_block           = local.cidr
   enable_dns_support   = true
@@ -75,16 +76,34 @@ resource "aws_vpc" "bench" {
 
 resource "aws_subnet" "public" {
   vpc_id                  = aws_vpc.bench.id
-  availability_zone       = local.availability_zone
-  cidr_block              = local.subnet_cidr
+  availability_zone       = local.availability_zone_a
+  cidr_block              = local.subnet_cidr_a
   map_public_ip_on_launch = true
 
   # A literal keeps list order and Local Zones from replacing this shared
   # subnet. An unavailable pinned zone fails this precondition instead.
   lifecycle {
     precondition {
-      condition     = contains(data.aws_availability_zones.available.names, local.availability_zone)
+      condition     = contains(data.aws_availability_zones.available.names, local.availability_zone_a)
       error_message = "The pinned availability zone must be available and require no opt-in."
+    }
+  }
+
+  tags = {
+    Name = "${local.project}-public"
+  }
+}
+
+resource "aws_subnet" "public_b" {
+  vpc_id                  = aws_vpc.bench.id
+  availability_zone       = local.availability_zone_b
+  cidr_block              = local.subnet_cidr_b
+  map_public_ip_on_launch = true
+
+  lifecycle {
+    precondition {
+      condition     = contains(data.aws_availability_zones.available.names, local.availability_zone_b)
+      error_message = "The second availability zone must be available and require no opt-in."
     }
   }
 
@@ -116,5 +135,10 @@ resource "aws_route_table" "public" {
 
 resource "aws_route_table_association" "public" {
   subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public.id
+}
+
+resource "aws_route_table_association" "public_b" {
+  subnet_id      = aws_subnet.public_b.id
   route_table_id = aws_route_table.public.id
 }

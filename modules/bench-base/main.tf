@@ -8,7 +8,9 @@
 # user_data stays on every box.
 #
 # The caller supplies vpc_id and subnet_ids. The module performs no network
-# lookup. Each launch template uses the one supplied subnet.
+# lookup. A single legacy list keeps one base template per architecture. A map
+# keyed by availability zone, or a multi-subnet list, adds per-placement
+# templates named <project>-<arch>-<placement> beside the base template.
 #
 # No port is open to the internet and no key pair exists. SSH reaches a box
 # through an SSM session, with a key that EC2 Instance Connect pushes for 60
@@ -82,23 +84,68 @@ locals {
     Project   = var.project
     ManagedBy = "ec2bench"
   }
+
+  subnets_by_az = can(keys(var.subnet_ids))
+  subnet_map = (
+    local.subnets_by_az
+    ? { for az, id in var.subnet_ids : tostring(az) => tostring(id) }
+    : { for index, id in var.subnet_ids : tostring(index) => tostring(id) }
+  )
+  subnet_keys    = sort(keys(local.subnet_map))
+  default_az     = local.subnets_by_az ? local.subnet_keys[0] : ""
+  default_subnet = local.subnet_map[local.subnet_keys[0]]
+
+  placement_keys = (
+    local.subnets_by_az
+    ? [for az in local.subnet_keys : tostring(az)]
+    : [for id in var.subnet_ids : tostring(id)]
+  )
+  placement_subnets = (
+    local.subnets_by_az
+    ? local.subnet_map
+    : { for id in var.subnet_ids : tostring(id) => tostring(id) }
+  )
+  placement_azones = (
+    local.subnets_by_az
+    ? { for az in local.subnet_keys : tostring(az) => tostring(az) }
+    : { for id in var.subnet_ids : tostring(id) => "" }
+  )
+
+  base_templates = {
+    for arch in keys(var.amis) : arch => {
+      name              = "${var.project}-${arch}"
+      arch              = arch
+      subnet_id         = local.default_subnet
+      availability_zone = local.default_az
+    }
+  }
+  extra_templates = {
+    for pair in setproduct(keys(var.amis), local.placement_keys) : "${pair[0]}/${pair[1]}" => {
+      name              = "${var.project}-${pair[0]}-${pair[1]}"
+      arch              = pair[0]
+      subnet_id         = local.placement_subnets[pair[1]]
+      availability_zone = local.placement_azones[pair[1]]
+    }
+  }
+  include_extra  = local.subnets_by_az || length(var.subnet_ids) > 1
+  template_specs = local.include_extra ? merge(local.base_templates, local.extra_templates) : local.base_templates
 }
 
 # No instance type: the harness sets it in each RunInstances request.
 resource "aws_launch_template" "bench" {
-  for_each = var.amis
+  for_each = local.template_specs
 
-  name        = "${var.project}-${each.key}"
-  description = "${var.project} box (${each.key})"
+  name        = each.value.name
+  description = "${var.project} box (${each.value.arch})"
 
-  image_id = data.aws_ami.pinned[each.key].id
+  image_id = data.aws_ami.pinned[each.value.arch].id
 
   # A primary interface fixes placement in the shared public subnet. The box
   # connects out through a public address. The security group accepts no
   # inbound traffic.
   network_interfaces {
     device_index                = 0
-    subnet_id                   = one(var.subnet_ids)
+    subnet_id                   = each.value.subnet_id
     security_groups             = [aws_security_group.box.id]
     associate_public_ip_address = "true"
     delete_on_termination       = "true"
@@ -131,7 +178,7 @@ resource "aws_launch_template" "bench" {
   # The root device of the AMI. A different device name would add a second
   # volume and leave the root volume at its AMI size.
   block_device_mappings {
-    device_name = data.aws_ami.pinned[each.key].root_device_name
+    device_name = data.aws_ami.pinned[each.value.arch].root_device_name
 
     ebs {
       volume_type           = "gp3"

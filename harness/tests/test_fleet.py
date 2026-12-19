@@ -151,6 +151,30 @@ def test_missing_template(config: Config) -> None:
 
 
 @mock_aws
+def test_per_az_template_selection(config: Config) -> None:
+    client = boto3.client(
+        "ec2", region_name="us-west-2", aws_access_key_id="testing", aws_secret_access_key="testing"
+    )
+    base = template(client, "test-bench-x86_64", "test-bench")
+    template(client, "test-bench-arm64", "test-bench")
+    az_b = template(client, "test-bench-x86_64-us-west-2b", "test-bench")
+    subnet = template(client, "test-bench-x86_64-subnet-0123456789abcdef0", "test-bench")
+    fleet = Fleet(config, client)
+    assert fleet.template("x86_64") == base
+    assert fleet.template("x86_64", "us-west-2b") == az_b
+    assert fleet.template("x86_64", subnet="subnet-0123456789abcdef0") == subnet
+    assert fleet.templates()["x86_64/us-west-2b"] == az_b
+    with patch.object(client, "run_instances", wraps=client.run_instances) as request:
+        fleet.launch("intel-b", "4h", None)
+    assert request.call_args.kwargs["LaunchTemplate"]["LaunchTemplateId"] == az_b
+    with patch.object(client, "run_instances", wraps=client.run_instances) as request:
+        fleet.launch("intel-subnet", "4h", None)
+    assert request.call_args.kwargs["LaunchTemplate"]["LaunchTemplateId"] == subnet
+    with pytest.raises(ValueError, match=r"No launch template 'test-bench-x86_64-us-west-2c'"):
+        fleet.template("x86_64", "us-west-2c")
+
+
+@mock_aws
 def test_ensure_up_requires_the_plugin(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     client = boto3.client(
         "ec2", region_name="us-west-2", aws_access_key_id="testing", aws_secret_access_key="testing"

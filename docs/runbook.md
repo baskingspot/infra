@@ -9,7 +9,7 @@ and `region` values, `image_version`, and the stack outputs.
 
 | Path                    | Content                                                                                                         | Who applies it                        |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `stacks/bench-network/` | Root stack: the shared VPC, one public subnet, an internet gateway, and routing                                 | A human, once for the org             |
+| `stacks/bench-network/` | Root stack: the shared VPC, two public subnets in separate AZs, an internet gateway, and routing               | A human, once for the org             |
 | `stacks/iam/`           | Root stack: the bench role, the box role, their policies, and the reaper                                        | A human                               |
 | `stacks/base/`          | Root stack: the egress-only security group and the launch templates                                             | A human                               |
 | `stacks/base/image.nix` | An example project NixOS module that the box configuration imports                                              | `stacks/base/` puts it in `user_data` |

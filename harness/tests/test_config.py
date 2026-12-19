@@ -39,3 +39,14 @@ def test_invalid_arch(config: Config) -> None:
     path.write_text(path.read_text().replace('arch = "arm64"', 'arch = "unknown"'))
     with pytest.raises(ValueError, match="Invalid instance_type or arch"):
         Config.load(config.root)
+
+
+def test_invalid_placement(config: Config) -> None:
+    path = config.root / "bench.toml"
+    original = path.read_text()
+    path.write_text(original.replace('az = "us-west-2b"', 'az = "not an az"'))
+    with pytest.raises(ValueError, match="Invalid az"):
+        Config.load(config.root)
+    path.write_text(original.replace('subnet = "subnet-0123456789abcdef0"', 'subnet = "vpc-1"'))
+    with pytest.raises(ValueError, match="Invalid subnet"):
+        Config.load(config.root)
