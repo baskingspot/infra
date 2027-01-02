@@ -158,7 +158,7 @@ def ssh(config: Config, target: str, command: tuple[str, ...]) -> None:
 @click.argument("path")
 @click.option("--timeout", "timeout_s", type=int, default=6 * 3600, show_default="6h")
 def watch(path: str, timeout_s: int) -> None:
-    """Exit when the run directory's summary.json exists or the timeout passes."""
+    """Exit when summary.json exists, the local driver exits, or the timeout passes."""
     sys.exit(watch_run(path, timeout_s))
 
 

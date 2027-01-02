@@ -1,7 +1,9 @@
 """Run directories and provenance."""
 
+import fcntl
 import json
 import re
+import socket
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -24,6 +26,32 @@ def validate_label(label: str) -> None:
         raise ValueError("Run label must contain only letters, numbers, underscores, or hyphens")
 
 
+DRIVER_LOCK = ".driver.lock"
+_DRIVER_LOCKS: dict[Path, Any] = {}
+
+
+def _local_driver_dead(run: Path) -> bool:
+    try:
+        data = json.loads((run / "manifest.json").read_text())
+    except OSError, ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    driver = data.get("driver")
+    if not isinstance(driver, dict) or driver.get("host") != socket.gethostname():
+        return False
+    try:
+        with (run / DRIVER_LOCK).open("r") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                # The driver holds the lock, or the lock can not be checked.
+                return False
+            return True
+    except OSError:
+        return False
+
+
 def create_run(
     root: Path,
     label: str,
@@ -41,12 +69,16 @@ def create_run(
         "command": sys.argv,
         "targets": targets,
         "instances": instances,
+        "driver": {"host": socket.gethostname()},
         "git": {
             "head": git(root, "rev-parse", "HEAD"),
             "status": git(root, "status", "--porcelain"),
             "diff": git(root, "diff", "HEAD", "--binary"),
         },
     }
+    lock = (path / DRIVER_LOCK).open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    _DRIVER_LOCKS[path] = lock  # Keep the handle open for the driver lifetime.
     write_manifest(path, manifest)
     return path, manifest
 
@@ -58,18 +90,24 @@ def write_manifest(path: Path, manifest: dict[str, Any]) -> None:
 def watch(path: str, timeout_s: int) -> int:
     """Wait for the run at path to finish. Returns 0 when summary.json exists.
 
-    summary.json appears when the analysis is done. The loop checks it, the
-    fleet, and the deadline every minute. A run whose boxes are all gone and
-    that has no summary means the driver died; it ends in 1.
+    summary.json appears when the analysis is done. The loop checks the
+    summary, the local driver lock in manifest.json, and the deadline every
+    minute. A local driver that released its lock with no summary means the
+    run ended in 1. Manifests from another host, without driver information, or
+    without a lock file fall back to the summary and the deadline.
     """
     import time
     from pathlib import Path
 
     deadline = time.time() + timeout_s
-    summary = Path(path) / "summary.json"
+    run = Path(path)
+    summary = run / "summary.json"
     while True:
         if summary.exists():
             return 0
+        if _local_driver_dead(run):
+            # The driver may have written the summary just before it exited.
+            return 0 if summary.exists() else 1
         remaining = deadline - time.time()
         if remaining <= 0:
             return 1

@@ -81,17 +81,17 @@ The architecture is `x86_64` or `arm64`. Unknown keys belong to the adapter.
 
 ## Commands
 
-| Command                | Effect                                                                     |
-| ---------------------- | -------------------------------------------------------------------------- |
-| `bench up <target>...` | Reap, launch missing targets, wait for SSH and the image marker            |
-| `bench ls`             | Show the project's instances, their state, and the time left before expiry |
-| `bench ssh <target>`   | Open a shell, or run one command (`bench ssh c7i -- uname -a`)             |
-| `bench extend`         | Set `ExpiresAt` to now plus a TTL                                          |
-| `bench reap`           | Terminate expired instances and instances without a valid `ExpiresAt`      |
-| `bench down <target>`  | Terminate the named targets and wait for termination                       |
-| `bench down --all`     | Terminate every project instance and wait for termination                  |
-| `bench facts`          | Collect and cache host facts by instance ID                                |
-| `bench watch <dir>`    | Exit when `<dir>/summary.json` exists                                      |
+| Command                | Effect                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `bench up <target>...` | Reap, launch missing targets, wait for SSH and the image marker                      |
+| `bench ls`             | Show the project's instances, their state, and the time left before expiry           |
+| `bench ssh <target>`   | Open a shell, or run one command (`bench ssh c7i -- uname -a`)                       |
+| `bench extend`         | Set `ExpiresAt` to now plus a TTL                                                    |
+| `bench reap`           | Terminate expired instances and instances without a valid `ExpiresAt`                |
+| `bench down <target>`  | Terminate the named targets and wait for termination                                 |
+| `bench down --all`     | Terminate every project instance and wait for termination                            |
+| `bench facts`          | Collect and cache host facts by instance ID                                          |
+| `bench watch <dir>`    | Exit when `<dir>/summary.json` exists, the local driver exits, or the timeout passes |
 
 `bench --help` lists the adapter's commands too.
 
@@ -210,8 +210,12 @@ a unit name that is safe for a shell. `run_isolated` forwards remote stderr on
 failure. The SSH user must be able to run `systemctl` and write `/run/`; the
 library adds no `sudo`.
 
-`runs.create_run` writes a manifest with the git HEAD, the diff, and the
-instance IDs. Adapters keep local artifacts in `config.cache_dir` and
+`runs.create_run` writes a manifest with the git HEAD, the diff, the instance
+IDs, and the driver host. It holds an exclusive lock on `.driver.lock` in the
+run directory for its lifetime. `bench watch` tests that lock to stop with
+status 1 when a local driver exits without a summary. Manifests from another
+host, without driver information, or without a lock file use only the summary
+and the timeout. Adapters keep local artifacts in `config.cache_dir` and
 `config.results_dir`.
 
 ## Safety
