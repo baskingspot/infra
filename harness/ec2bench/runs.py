@@ -30,6 +30,19 @@ DRIVER_LOCK = ".driver.lock"
 _DRIVER_LOCKS: dict[Path, Any] = {}
 
 
+def _acquire_driver_lock(path: Path) -> Any | None:
+    try:
+        lock = (path / DRIVER_LOCK).open("a")
+    except OSError:
+        return None
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return None
+    return lock
+
+
 def _local_driver_dead(run: Path) -> bool:
     try:
         data = json.loads((run / "manifest.json").read_text())
@@ -64,22 +77,28 @@ def create_run(
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + label
     path = (results_dir or root / "bench-results") / run_id
     path.mkdir(parents=True)  # Refuse to overwrite another run in the same second.
-    manifest = {
+    manifest: dict[str, Any] = {
         "run_id": run_id,
         "command": sys.argv,
         "targets": targets,
         "instances": instances,
-        "driver": {"host": socket.gethostname()},
         "git": {
             "head": git(root, "rev-parse", "HEAD"),
             "status": git(root, "status", "--porcelain"),
             "diff": git(root, "diff", "HEAD", "--binary"),
         },
     }
-    lock = (path / DRIVER_LOCK).open("a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    _DRIVER_LOCKS[path] = lock  # Keep the handle open for the driver lifetime.
-    write_manifest(path, manifest)
+    lock = _acquire_driver_lock(path)
+    if lock is not None:
+        manifest["driver"] = {"host": socket.gethostname()}
+    try:
+        write_manifest(path, manifest)
+    except BaseException:
+        if lock is not None:
+            lock.close()
+        raise
+    if lock is not None:
+        _DRIVER_LOCKS[path] = lock  # Keep the handle open for the driver lifetime.
     return path, manifest
 
 
